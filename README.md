@@ -12,6 +12,7 @@ Targets: under 33 ms per frame and at least 90% of FP32 accuracy.
 | Lane masks from BDD100K polylines | `build_lane_masks.py` | `bdd100k/lane_masks/*.png` (not in git) |
 | Box labels for the 10k images | `prepare_det_labels.py` | `bdd100k/det_labels_10k.json` |
 | Joint DataLoader (boxes + masks) | `bdd_multitask.py` | batches for training |
+| Kaggle upload folder (10k images + masks + labels) | `build_kaggle_dataset.py` | `kaggle_dataset/` (not in git) |
 
 Detection classes: `0 vehicle` (car, truck, bus, train), `1 pedestrian` (person, rider).
 Lane masks: all BDD100K lane categories as one class, 8 px at 1280x720.
@@ -39,3 +40,9 @@ venv\Scripts\python bdd_multitask.py   # saves dataloader_check_train.jpg
 ```
 
 The Edge Impulse scripts read the API key from the `EI_API_KEY` environment variable.
+
+## Kaggle
+
+`build_kaggle_dataset.py` builds `kaggle_dataset/` (about 650 MB). Upload it as a private dataset with
+`kaggle datasets create -p kaggle_dataset --dir-mode zip`. In a notebook, use
+`BDDMultiTask(split, root="/kaggle/input/bdd100k-10k-multitask", image_root="/kaggle/input/bdd100k-10k-multitask/images")`.

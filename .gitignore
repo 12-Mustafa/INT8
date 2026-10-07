@@ -22,3 +22,6 @@ checkpoints/
 *.pth
 *.onnx
 *.engine
+
+# Kaggle upload folder (built by build_kaggle_dataset.py)
+kaggle_dataset/
