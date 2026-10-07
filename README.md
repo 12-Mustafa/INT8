@@ -1,0 +1,41 @@
+# MobileDrive-INT8
+
+Master's thesis: INT8 post-training quantization of a MobileViT multi-task model
+(vehicle/pedestrian detection + lane segmentation) for the Jetson Orin Nano.
+Targets: under 33 ms per frame and at least 90% of FP32 accuracy.
+
+## Data pipeline
+
+| Step | Script | Output |
+|---|---|---|
+| 10k stratified split (7000 / 1500 / 1500) | `build_stratified_subset.py` | `bdd100k_10k_stratified_split.json` |
+| Lane masks from BDD100K polylines | `build_lane_masks.py` | `bdd100k/lane_masks/*.png` (not in git) |
+| Box labels for the 10k images | `prepare_det_labels.py` | `bdd100k/det_labels_10k.json` |
+| Joint DataLoader (boxes + masks) | `bdd_multitask.py` | batches for training |
+
+Detection classes: `0 vehicle` (car, truck, bus, train), `1 pedestrian` (person, rider).
+Lane masks: all BDD100K lane categories as one class, 8 px at 1280x720.
+
+## Not in this repo
+
+Images, per-image labels and lane masks are too large for GitHub. Expected layout:
+
+```
+bdd100k/100k/{train,val,test}/<name>.json   # BDD100K per-image labels
+bdd100k/lane_masks/<name>.png               # from build_lane_masks.py
+<image_root>/{train,val}/<scenario>/<name>.jpg
+```
+
+`image_root` defaults to the kagglehub cache of
+`marquis03/bdd100k-scenario-classification`; override with `BDD_IMAGE_ROOT`.
+
+## Setup
+
+```
+python -m venv venv
+venv\Scripts\python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+venv\Scripts\python -m pip install -r requirements.txt
+venv\Scripts\python bdd_multitask.py   # saves dataloader_check_train.jpg
+```
+
+The Edge Impulse scripts read the API key from the `EI_API_KEY` environment variable.

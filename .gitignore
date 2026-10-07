@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+.env
+
+# Data (lives locally and on Kaggle, too large for GitHub)
+bdd100k/*
+!bdd100k/det_labels_10k.json
+clean_scenarios/
+edge_scenario_staging/
+scenario_staging/
+*.jpg
+*.png
+*.zip
+
+# Training outputs
+runs/
+checkpoints/
+*.pt
+*.pth
+*.onnx
+*.engine
