@@ -43,6 +43,16 @@ python train.py --tasks det --name det_only --root /kaggle/input/bdd100k-10k-mul
     --image-root /kaggle/input/bdd100k-10k-multitask/images --out /kaggle/working/runs
 ```
 
+## Quantization (Phase 3)
+
+`export.py` turns a checkpoint into a static ONNX graph (1x3x384x640, opset 17, no NMS)
+and writes the INT8 calibration images. The 1,500 `test_calibration` images are split
+once: every 3rd image (500) is for calibration only, the other 1,000 are the held-out test set.
+
+```
+python export.py --weights runs/mt_uncertainty/best.pt   # -> model.onnx, calib.npy
+```
+
 ## Not in this repo
 
 Images, per-image labels and lane masks are too large for GitHub. Expected layout:
