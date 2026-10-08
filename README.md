@@ -29,6 +29,20 @@ as (B, 6, 5040) without NMS, so the ONNX graph stays static.
 python model.py --onnx model.onnx   # prints shapes/sizes, exports and checks ONNX
 ```
 
+## Training
+
+`train.py` trains the multi-task model or a single-task baseline (`--tasks det` /
+`--tasks lane`) with AMP, gradient accumulation, EMA weights and resume. Losses are in
+`losses.py` (YOLOv8 det loss, BCE + Dice lane loss, Kendall uncertainty weighting) and
+validation metrics in `metrics.py` (mAP50 / mAP50-95, lane IoU / F1).
+
+```
+python train.py --name mt_uncertainty                 # local GPU, batch 8 x 2 accumulation
+python train.py --name mt_uncertainty --resume        # continue after an interruption
+python train.py --tasks det --name det_only --root /kaggle/input/bdd100k-10k-multitask \
+    --image-root /kaggle/input/bdd100k-10k-multitask/images --out /kaggle/working/runs
+```
+
 ## Not in this repo
 
 Images, per-image labels and lane masks are too large for GitHub. Expected layout:
