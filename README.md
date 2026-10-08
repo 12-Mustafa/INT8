@@ -17,6 +17,18 @@ Targets: under 33 ms per frame and at least 90% of FP32 accuracy.
 Detection classes: `0 vehicle` (car, truck, bus, train), `1 pedestrian` (person, rider).
 Lane masks: all BDD100K lane categories as one class, 8 px at 1280x720.
 
+## Model
+
+`model.py` builds `MultiTaskNet`: MobileViT-XS backbone (timm, ImageNet-pretrained),
+a PAN neck with a YOLOv8-style anchor-free head for detection, and a SegFormer-style
+MLP decoder for lanes. `tasks=("det",)` or `tasks=("lane",)` gives the single-task
+baselines. At 640x384: 2.87 M parameters, 9.6 GFLOPs. Eval mode returns detections
+as (B, 6, 5040) without NMS, so the ONNX graph stays static.
+
+```
+python model.py --onnx model.onnx   # prints shapes/sizes, exports and checks ONNX
+```
+
 ## Not in this repo
 
 Images, per-image labels and lane masks are too large for GitHub. Expected layout:

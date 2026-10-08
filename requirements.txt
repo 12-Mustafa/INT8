@@ -3,5 +3,6 @@
 torch>=2.4
 torchvision
 albumentations>=2.0
+timm>=1.0
 opencv-python
 numpy
