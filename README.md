@@ -45,12 +45,19 @@ python train.py --tasks det --name det_only --root /kaggle/input/bdd100k-10k-mul
 
 ## Quantization (Phase 3)
 
-`export.py` turns a checkpoint into a static ONNX graph (1x3x384x640, opset 17, no NMS)
-and writes the INT8 calibration images. The 1,500 `test_calibration` images are split
-once: every 3rd image (500) is for calibration only, the other 1,000 are the held-out test set.
+| Step | Script | Output |
+|---|---|---|
+| ONNX export + calibration images | `export.py --weights runs/<run>/best.pt` | `model.onnx`, `calib.npy` |
+| FP16 graph | `quantize.py --onnx runs/<run>/model.onnx --mode fp16` | `model_fp16.onnx` |
+| INT8 PTQ (ModelOpt, entropy calibration) | `quantize.py --onnx runs/<run>/model.onnx` | `model_int8_entropy.onnx` |
+| Build TensorRT engine, time it, score it | `trt_eval.py --onnx <file>` or `--torch best.pt` | row in `quant_results.csv` |
+
+The 1,500 `test_calibration` images are split once: every 3rd image (500) is for
+calibration only, the other 1,000 are the held-out test set used by `trt_eval.py`.
+Engines are built strongly typed, so TensorRT keeps the precision written in the ONNX file.
 
 ```
-python export.py --weights runs/mt_uncertainty/best.pt   # -> model.onnx, calib.npy
+pip install "nvidia-modelopt[onnx]" tensorrt-cu12
 ```
 
 ## Not in this repo
