@@ -9,15 +9,31 @@ Quantize/DequantizeLinear (Q/DQ) nodes. TensorRT then builds the INT8 engine
 directly from those Q/DQ nodes (explicit quantization), which is NVIDIA's
 current recommended path; the older implicit-calibrator API is deprecated.
 
-Only compute-heavy ops (Conv, MatMul, ...) get Q/DQ nodes. Softmax,
-LayerNormalization and the SiLU activations stay un-quantized and run in FP16
-when trt_eval.py builds with --precision int8, matching the plan's mixed
-INT8/FP16 design.
+--preset mixed (default) is the plan's mixed INT8/FP16 design: only Conv and
+MatMul/Gemm (the convolutions and the transformer FFN/projection layers) get
+Q/DQ nodes, and these precision-sensitive layers stay in FP16 as well:
+
+    attn_matmul  Q.K^T and softmax.V inside every MobileViT attention block
+    stem         the first conv, which sees raw normalised pixels
+    det_out      the last 1x1 conv of each box/cls branch and the DFL conv,
+                 which reads softmax probabilities to decode box edges
+    lane_out     the lane prediction conv and the lane upsampling Resizes
+
+Everything not quantized (Softmax, LayerNormalization, SiLU, ...) runs in FP16.
+--preset full is ModelOpt's default op set, which also puts Q/DQ on
+LayerNormalization, residual Add, Resize and Concat inputs; keep it only as the
+"naive INT8" row of the comparison. --fp16-groups picks a subset of the groups
+above, for the sensitivity study.
 
     python quantize.py --onnx runs/mt_uncertainty/model.onnx --mode fp16
         -> runs/mt_uncertainty/model_fp16.onnx
     python quantize.py --onnx runs/mt_uncertainty/model.onnx
-        -> runs/mt_uncertainty/model_int8_entropy.onnx
+        -> runs/mt_uncertainty/model_int8_entropy_mixed.onnx
+    python quantize.py --onnx runs/mt_uncertainty/model.onnx --preset full
+        -> runs/mt_uncertainty/model_int8_entropy_full.onnx
+
+    # mixed preset, but only the det_out group kept in FP16
+    python quantize.py --onnx ... --fp16-groups det_out --tag detout
 
     # keep layers in FP16 by node-name regex (for the sensitivity study)
     python quantize.py --onnx ... --exclude-nodes "/model/det/.*" --tag det_fp16
@@ -26,8 +42,33 @@ Requires: pip install "nvidia-modelopt[onnx]"
 """
 import argparse
 import os
+import re
 
 import numpy as np
+
+QUANT_OPS = ["Conv", "MatMul", "Gemm"]
+
+# node-name regexes (names come from the PyTorch module paths in model.py / timm)
+FP16_GROUPS = {
+    "attn_matmul": [r"/attn/MatMul(_\d+)?$"],
+    "stem": [r"/backbone/stem/"],
+    "det_out": [r"/det/(box|cls)\.\d/(box|cls)\.\d\.2/", r"/det/dfl/"],
+    "lane_out": [r"/lane/pred/", r"/lane/Resize"],
+}
+
+
+def fp16_nodes(onnx_path, groups):
+    """Names of the nodes matched by the chosen FP16_GROUPS, printed per group."""
+    import onnx
+    names = [n.name for n in onnx.load(onnx_path, load_external_data=False).graph.node]
+    out = []
+    for g in groups:
+        hits = [n for n in names if any(re.search(p, n) for p in FP16_GROUPS[g])]
+        if not hits:
+            raise SystemExit(f"--fp16-groups {g}: no node matched {FP16_GROUPS[g]}; were node names changed?")
+        print(f"  keep in FP16, {g}: {len(hits)} nodes")
+        out += hits
+    return out
 
 
 def main():
@@ -37,7 +78,11 @@ def main():
     ap.add_argument("--calib", default=None, help="default: calib.npy next to the ONNX file")
     ap.add_argument("--method", default="entropy", choices=["entropy", "max"],
                     help="calibration method: entropy (KL divergence, TensorRT's classic default) or max (min/max)")
-    ap.add_argument("--exclude-nodes", nargs="*", default=None, help="node-name regexes to leave un-quantized")
+    ap.add_argument("--preset", default="mixed", choices=["mixed", "full"],
+                    help="mixed: INT8 Conv/MatMul with sensitive layers in FP16; full: ModelOpt default op set")
+    ap.add_argument("--fp16-groups", nargs="*", default=None, choices=sorted(FP16_GROUPS),
+                    help="with --preset mixed: groups kept in FP16 (default: all)")
+    ap.add_argument("--exclude-nodes", nargs="*", default=None, help="extra node-name regexes to leave un-quantized")
     ap.add_argument("--tag", default=None, help="extra suffix for the output file name")
     ap.add_argument("--calib-device", default="cpu", choices=["cpu", "cuda"],
                     help="where ONNX Runtime runs calibration (cuda needs onnxruntime-gpu)")
@@ -57,9 +102,16 @@ def main():
 
     calib_path = args.calib or os.path.join(out_dir, "calib.npy")
     calib = np.load(calib_path, mmap_mode="r")
-    name = f"model_int8_{args.method}" + (f"_{args.tag}" if args.tag else "") + ".onnx"
+    name = f"model_int8_{args.method}_{args.preset}" + (f"_{args.tag}" if args.tag else "") + ".onnx"
     out_path = os.path.join(out_dir, name)
-    print(f"calibrating on {calib.shape[0]} images from {calib_path} with '{args.method}'")
+    print(f"calibrating on {calib.shape[0]} images from {calib_path} with '{args.method}', preset '{args.preset}'")
+
+    exclude = list(args.exclude_nodes or [])
+    op_types = None
+    if args.preset == "mixed":
+        op_types = QUANT_OPS
+        groups = sorted(FP16_GROUPS) if args.fp16_groups is None else args.fp16_groups
+        exclude += [re.escape(n) for n in fp16_nodes(args.onnx, groups)]
 
     quantize(
         onnx_path=args.onnx,
@@ -67,7 +119,8 @@ def main():
         calibration_data={"images": np.ascontiguousarray(calib)},
         calibration_method=args.method,
         calibration_eps=["cuda:0", "cpu"] if args.calib_device == "cuda" else ["cpu"],
-        nodes_to_exclude=args.exclude_nodes,
+        op_types_to_quantize=op_types,
+        nodes_to_exclude=exclude or None,
         high_precision_dtype="fp16",
         output_path=out_path,
         log_level="WARNING",
@@ -75,9 +128,15 @@ def main():
 
     import collections
     import onnx
-    ops = collections.Counter(n.op_type for n in onnx.load(out_path).graph.node)
+    graph = onnx.load(out_path).graph
+    ops = collections.Counter(n.op_type for n in graph.node)
+    dq_out = {o for n in graph.node if n.op_type == "DequantizeLinear" for o in n.output}
+    int8_ops = collections.Counter(n.op_type for n in graph.node
+                                   if n.op_type not in ("QuantizeLinear", "DequantizeLinear")
+                                   and any(i in dq_out for i in n.input))
     print(f"wrote {out_path}: {ops.get('QuantizeLinear', 0)} QuantizeLinear / "
           f"{ops.get('DequantizeLinear', 0)} DequantizeLinear nodes")
+    print("ops reading INT8 (Q/DQ) inputs:", dict(int8_ops))
 
 
 if __name__ == "__main__":

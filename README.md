@@ -49,12 +49,15 @@ python train.py --tasks det --name det_only --root /kaggle/input/bdd100k-10k-mul
 |---|---|---|
 | ONNX export + calibration images | `export.py --weights runs/<run>/best.pt` | `model.onnx`, `calib.npy` |
 | FP16 graph | `quantize.py --onnx runs/<run>/model.onnx --mode fp16` | `model_fp16.onnx` |
-| INT8 PTQ (ModelOpt, entropy calibration) | `quantize.py --onnx runs/<run>/model.onnx` | `model_int8_entropy.onnx` |
+| INT8 PTQ, mixed INT8/FP16 (ModelOpt, entropy calibration) | `quantize.py --onnx runs/<run>/model.onnx` | `model_int8_entropy_mixed.onnx` |
+| INT8 PTQ, ModelOpt default op set (naive baseline) | `quantize.py --onnx runs/<run>/model.onnx --preset full` | `model_int8_entropy_full.onnx` |
 | Build TensorRT engine, time it, score it | `trt_eval.py --onnx <file>` or `--torch best.pt` | row in `quant_results.csv` |
 
 The 1,500 `test_calibration` images are split once: every 3rd image (500) is for
 calibration only, the other 1,000 are the held-out test set used by `trt_eval.py`.
 Engines are built strongly typed, so TensorRT keeps the precision written in the ONNX file.
+The mixed preset puts only Conv/MatMul in INT8 and keeps attention MatMuls, the stem conv,
+the detection output convs + DFL and the lane output in FP16 (see `quantize.py`).
 
 ```
 pip install "nvidia-modelopt[onnx]" tensorrt-cu12

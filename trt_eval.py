@@ -9,7 +9,7 @@ calibration_test_split) and appended as one row to quant_results.csv next to the
     # TensorRT engines from the ONNX files made by export.py / quantize.py
     python trt_eval.py --onnx runs/mt_uncertainty/model.onnx              # FP32
     python trt_eval.py --onnx runs/mt_uncertainty/model_fp16.onnx         # FP16
-    python trt_eval.py --onnx runs/mt_uncertainty/model_int8_entropy.onnx # INT8 (+FP16)
+    python trt_eval.py --onnx runs/mt_uncertainty/model_int8_entropy_mixed.onnx # INT8 (+FP16)
 
     # ONNX Runtime on CPU, to check an ONNX file without TensorRT
     python trt_eval.py --onnx ... --backend ort
