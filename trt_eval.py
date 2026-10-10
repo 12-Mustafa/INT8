@@ -206,19 +206,22 @@ def main():
         row.update({k: round(v, 4) if isinstance(v, float) else v for k, v in res.items()})
         print("accuracy:", {k: v for k, v in res.items()})
 
-    out_csv = os.path.join(os.path.dirname(os.path.abspath(path)), "quant_results.csv")
+    save_row(os.path.join(os.path.dirname(os.path.abspath(path)), "quant_results.csv"), row)
+
+
+def save_row(out_csv, row):
+    """Add one result row to the CSV; a row with the same name is replaced."""
     rows = []
     if os.path.exists(out_csv):
         with open(out_csv, newline="") as f:
-            rows = [r for r in csv.DictReader(f) if r["name"] != name]   # re-running replaces the row
+            rows = [r for r in csv.DictReader(f) if r["name"] != row["name"]]
     rows.append(row)
     fields = list(dict.fromkeys(k for r in rows for k in r))
     with open(out_csv, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(rows)
-    print(f"saved row '{name}' to {out_csv}")
-
+    print(f"saved row '{row['name']}' to {out_csv}")
 
 if __name__ == "__main__":
     main()

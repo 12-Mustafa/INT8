@@ -53,32 +53,40 @@ def main():
         print(f"wrote {out_path}")
         return
 
+    quantize_int8(args.onnx, args.calib, args.method, args.exclude_nodes, args.tag, args.calib_device)
+
+
+def quantize_int8(onnx_path, calib_path=None, method="entropy", exclude_nodes=None, tag=None, calib_device="cpu"):
+    """Write model_int8_<method>[_<tag>].onnx next to onnx_path and return its path."""
+    import collections
+
+    import onnx
     from modelopt.onnx.quantization import quantize
 
-    calib_path = args.calib or os.path.join(out_dir, "calib.npy")
+    out_dir = os.path.dirname(os.path.abspath(onnx_path))
+    calib_path = calib_path or os.path.join(out_dir, "calib.npy")
     calib = np.load(calib_path, mmap_mode="r")
-    name = f"model_int8_{args.method}" + (f"_{args.tag}" if args.tag else "") + ".onnx"
+    name = f"model_int8_{method}" + (f"_{tag}" if tag else "") + ".onnx"
     out_path = os.path.join(out_dir, name)
-    print(f"calibrating on {calib.shape[0]} images from {calib_path} with '{args.method}'")
+    print(f"calibrating on {calib.shape[0]} images from {calib_path} with '{method}'"
+          + (f", excluding {exclude_nodes}" if exclude_nodes else ""))
 
     quantize(
-        onnx_path=args.onnx,
+        onnx_path=onnx_path,
         quantize_mode="int8",
         calibration_data={"images": np.ascontiguousarray(calib)},
-        calibration_method=args.method,
-        calibration_eps=["cuda:0", "cpu"] if args.calib_device == "cuda" else ["cpu"],
-        nodes_to_exclude=args.exclude_nodes,
+        calibration_method=method,
+        calibration_eps=["cuda:0", "cpu"] if calib_device == "cuda" else ["cpu"],
+        nodes_to_exclude=exclude_nodes,
         high_precision_dtype="fp16",
         output_path=out_path,
         log_level="WARNING",
     )
 
-    import collections
-    import onnx
     ops = collections.Counter(n.op_type for n in onnx.load(out_path).graph.node)
     print(f"wrote {out_path}: {ops.get('QuantizeLinear', 0)} QuantizeLinear / "
           f"{ops.get('DequantizeLinear', 0)} DequantizeLinear nodes")
-
+    return out_path
 
 if __name__ == "__main__":
     main()
