@@ -114,8 +114,9 @@ class TorchRunner:
 
 def measure_latency(runner, device, warmup=50, iters=500):
     """Per-frame latency in ms (batch 1) using CUDA events."""
-    x = torch.randn(1, 3, 384, 640, device=device)
     is_trt = isinstance(runner, TRTRunner)
+    shape = runner.inputs["images"].shape if is_trt else (1, 3, 384, 640)   # engine's own input size
+    x = torch.randn(*shape, device=device)
     if is_trt:
         runner.inputs["images"].copy_(x)
         torch.cuda.synchronize()
