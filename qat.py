@@ -17,8 +17,19 @@ model for a few epochs with a small learning rate while the rounding is simulate
     # export again from an existing checkpoint without training
     python qat.py --weights runs/mt_equal/best.pt --export-only
 
+    # QAT-tuned weights without fake-quant, for ONNX PTQ with the faster "full" Q/DQ placement
+    python qat.py --weights runs/mt_equal/best.pt --export-plain
+        -> runs/mt_equal_qat/model.onnx
+    python quantize.py --onnx runs/mt_equal_qat/model.onnx --preset full --calib runs/mt_equal/calib.npy --tag qatw
+    python trt_eval.py --onnx runs/mt_equal_qat/model_int8_entropy_qatw.onnx --name int8_qat_weights_full
+
 The ONNX file has the same layout as quantize.py's output (INT8 Q/DQ on Conv/MatMul,
 FP16 elsewhere, FP32 inputs and outputs), so trt_eval.py builds it the same way.
+Q/DQ placement decides TensorRT speed: with Q/DQ only on Conv/MatMul inputs the
+engine switches between INT8 and FP16 around every residual Add and Concat and
+runs at about the same speed as PTQ convmm_only (6.7 ms), while ModelOpt ONNX's
+default placement keeps those in INT8 too (5.4 ms). --export-plain lets the
+fine-tuned weights go through that faster ONNX PTQ path.
 The DFL decode conv has fixed, non-trainable weights, and LayerNorm gains nothing
 from INT8 in TensorRT, so both stay unquantized.
 
@@ -59,6 +70,8 @@ def parse_args():
     ap.add_argument("--calib-images", type=int, default=0, help="use only the first N calibration images (0 = all)")
     ap.add_argument("--no-amp", action="store_true")
     ap.add_argument("--export-only", action="store_true", help="skip training, export qat_best.pth to ONNX")
+    ap.add_argument("--export-plain", action="store_true",
+                    help="export qat_best.pth with fake-quant disabled to model.onnx, for quantize.py")
     ap.add_argument("--seed", type=int, default=0)
     return ap.parse_args()
 
@@ -124,6 +137,15 @@ def main():
     if args.export_only:
         mto.restore(model, best_path)
         export_qat_onnx(model, onnx_path)
+        return
+    if args.export_plain:
+        import modelopt.torch.quantization as mtq
+        from export import export_onnx
+        mto.restore(model, best_path)
+        mtq.disable_quantizer(model, "*")
+        plain_path = os.path.join(save_dir, "model.onnx")
+        export_onnx(model.cpu().float().eval(), plain_path)
+        print(f"wrote {plain_path} (QAT weights, no Q/DQ)")
         return
 
     calib = np.load(args.calib or os.path.join(run_dir, "calib.npy"), mmap_mode="r")
