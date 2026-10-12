@@ -54,6 +54,9 @@ python train.py --tasks det --name det_only --root /kaggle/input/bdd100k-10k-mul
 | Build TensorRT engine, time it, score it | `trt_eval.py --onnx <file>` or `--torch best.pt` | row in `quant_results.csv` |
 | Layer sensitivity: INT8 with one group kept in FP16 | `sensitivity.py --onnx runs/<run>/model.onnx` | `int8_<group>` rows in `quant_results.csv` |
 | Accuracy by time of day and weather (FP32, FP16, INT8 QAT) | `condition_eval.py` | `runs/condition_results.csv` |
+| 95% bootstrap confidence intervals (paired, per condition) | `bootstrap_ci.py` | `runs/bootstrap_ci.csv` |
+| Per-layer TensorRT time by precision and conversion layers | `trt_profile.py` | `runs/profile/summary.csv` |
+| Latency repeated in interleaved rounds, once per session | `latency_repeat.py` | `runs/latency_sessions.csv` |
 | INT8 QAT: calibrate, fine-tune with simulated INT8, export Q/DQ ONNX | `qat.py --weights runs/<run>/best.pt` | `runs/<run>_qat/model_int8_qat.onnx` |
 
 The 1,500 `test_calibration` images are split once: every 3rd image (500) is for

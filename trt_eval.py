@@ -36,11 +36,13 @@ from metrics import DetMetric, LaneMetric, nms
 
 
 class TRTRunner:
-    def __init__(self, onnx_path, engine_path=None, workspace_gb=2):
+    def __init__(self, onnx_path, engine_path=None, workspace_gb=2, detailed=False):
+        """detailed=True builds a separate *_profile.engine that keeps per-layer details for trt_profile.py."""
         import tensorrt as trt
         self.trt = trt
+        self.detailed = detailed
         logger = trt.Logger(trt.Logger.WARNING)
-        engine_path = engine_path or os.path.splitext(onnx_path)[0] + ".engine"
+        engine_path = engine_path or os.path.splitext(onnx_path)[0] + ("_profile" if detailed else "") + ".engine"
         if not os.path.exists(engine_path) or os.path.getmtime(engine_path) < os.path.getmtime(onnx_path):
             self._build(onnx_path, engine_path, logger, workspace_gb)
         with open(engine_path, "rb") as f:
@@ -71,6 +73,8 @@ class TRTRunner:
             raise RuntimeError("ONNX parse failed:\n" + "\n".join(errors))
         config = builder.create_builder_config()
         config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, workspace_gb << 30)
+        if self.detailed:
+            config.profiling_verbosity = trt.ProfilingVerbosity.DETAILED
         t0 = time.time()
         serialized = builder.build_serialized_network(network, config)
         if serialized is None:
