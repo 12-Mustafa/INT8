@@ -2,10 +2,10 @@
 
 Builds a profiling copy of each engine (*_profile.engine, same precision, but
 with per-layer details kept), then times every engine layer with TensorRT's
-IProfiler over many runs. Each layer is labelled with its output precision
-(INT8 / FP16 / FP32) from the engine inspector, and layers that only convert
-data between precisions or memory layouts (Reformat, Quantize/Dequantize,
-Cast) are grouped as "conversion". This measures, rather than infers, how much
+IProfiler over many runs. Each layer is grouped by its engine layer type:
+conversion (Reformat / Quantize / Cast layers, which only move data between
+precisions or memory layouts), convolution, matmul, fused elementwise/norm
+kernels, and other. This measures, rather than infers, how much
 of the INT8 engines' time goes to switching precision.
 
     python trt_profile.py
@@ -31,7 +31,15 @@ DEFAULT_ENGINES = [
     "int8_ptq=runs/mt_equal/model_int8_entropy.onnx",
     "int8_qat=runs/mt_equal_qat/model_int8_qat.onnx",
 ]
-CONVERSION_TYPES = ("reformat", "quantize", "dequantize", "cast", "shuffle_reformat")
+# engine layer types -> category; matched on the LayerType the inspector reports, not on
+# layer names (fused layers carry names like "Conv + ..._QuantizeLinear" but are convolutions)
+CATEGORIES = {
+    "conversion (Reformat/Quantize/Cast)": ("reformat", "quantize", "dequantize", "cast"),
+    "convolution": ("convolution", "jitconv"),
+    "matmul": ("gemm", "matrixmultiply"),
+    "fused elementwise / norm (kgen, fusion)": ("kgen", "fusion", "pointwise", "elementwise", "normalization"),
+    "zero-cost (NoOp, sync)": ("noop", "signal", "wait"),
+}
 
 
 def layer_info(runner):
@@ -51,11 +59,12 @@ def layer_info(runner):
     return out
 
 
-def category(name, ltype, prec):
-    text = f"{name} {ltype}".lower()
-    if any(t in text for t in CONVERSION_TYPES):
-        return "conversion"
-    return f"compute {prec}"
+def category(ltype):
+    t = ltype.lower()
+    for cat, keys in CATEGORIES.items():
+        if any(k in t for k in keys):
+            return cat
+    return "other (resize, shuffle, softmax, ...)"
 
 
 def profile(runner, runs):
@@ -104,7 +113,7 @@ def main():
         for lname, ms in sorted(times.items(), key=lambda kv: -kv[1]):
             ltype, prec = info.get(lname, ("?", "?"))
             rows.append({"layer": lname, "type": ltype, "precision": prec,
-                         "category": category(lname, ltype, prec), "ms": round(ms, 4),
+                         "category": category(ltype), "ms": round(ms, 4),
                          "share_pct": round(100 * ms / total, 2)})
         with open(os.path.join(args.out_dir, f"{name}_layers.csv"), "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -117,12 +126,12 @@ def main():
             cats[r["category"]][1] += 1
         print(f"{len(rows)} engine layers, {total:.2f} ms per run with profiling on")
         for c, (ms, n) in sorted(cats.items(), key=lambda kv: -kv[1][0]):
-            print(f"  {c:16} {n:4d} layers {ms:7.3f} ms  {100 * ms / total:5.1f}%")
+            print(f"  {c:40} {n:4d} layers {ms:7.3f} ms  {100 * ms / total:5.1f}%")
             summary.append({"engine": name, "category": c, "layers": n, "ms": round(ms, 4),
                             "share_pct": round(100 * ms / total, 2), "total_ms": round(total, 4)})
         print(f"  slowest {args.top} layers:")
         for r in rows[:args.top]:
-            print(f"    {r['ms']:7.3f} ms  {r['precision']:5} {r['type'][:22]:22} {r['layer'][:70]}")
+            print(f"    {r['ms']:7.3f} ms  {r['type'][:22]:22} {r['layer'][:70]}")
         del runner
         torch.cuda.empty_cache()
 
