@@ -6,3 +6,5 @@ albumentations>=2.0
 timm>=1.0
 opencv-python
 numpy
+psutil
+nvidia-ml-py    # GPU memory per process and power in cost_*.py
