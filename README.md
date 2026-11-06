@@ -57,6 +57,8 @@ python train.py --tasks det --name det_only --root /kaggle/input/bdd100k-10k-mul
 | 95% bootstrap confidence intervals (paired, per condition) | `bootstrap_ci.py` | `runs/bootstrap_ci.csv` |
 | Per-layer TensorRT time by precision and conversion layers | `trt_profile.py` | `runs/profile/summary.csv` |
 | Latency repeated in interleaved rounds, once per session | `latency_repeat.py` | `runs/latency_sessions.csv` |
+| Training cost per RQ1 model: peak GPU memory, host RAM, time | `cost_train.py` | `runs/cost_train.csv` |
+| Inference cost: size, GPU memory, host RAM, latency, power (models and engines) | `cost_infer.py models` / `engines` | `runs/cost_models.csv`, `runs/cost_engines.csv` |
 | INT8 QAT: calibrate, fine-tune with simulated INT8, export Q/DQ ONNX | `qat.py --weights runs/<run>/best.pt` | `runs/<run>_qat/model_int8_qat.onnx` |
 
 The 1,500 `test_calibration` images are split once: every 3rd image (500) is for
