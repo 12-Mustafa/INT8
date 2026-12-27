@@ -31,7 +31,7 @@ import numpy as np
 import torch
 
 from bdd_multitask import CLASS_NAMES, DEFAULT_IMAGE_ROOT, ROOT, BDDMultiTask, collate_fn
-from export import calibration_test_split, load_model
+from export import calibration_test_split, load_model, drop_shared_prefix
 from metrics import DetMetric, LaneMetric, nms
 
 
@@ -144,9 +144,10 @@ def measure_latency(runner, device, warmup=50, iters=500):
             "fps": 1000.0 / t.mean()}
 
 
-def evaluate(runner, root, image_root, device, limit=0):
+def evaluate(runner, root, image_root, device, limit=0, exclude_shared="none"):
     ds = BDDMultiTask("test_calibration", root, image_root)
     _, test_idx = calibration_test_split(len(ds))
+    test_idx = drop_shared_prefix(root, test_idx, exclude_shared)
     if limit:
         test_idx = test_idx[:limit]
     det_m, lane_m = DetMetric(len(CLASS_NAMES), CLASS_NAMES), LaneMetric()
@@ -179,6 +180,8 @@ def main():
     ap.add_argument("--iters", type=int, default=500, help="timed iterations")
     ap.add_argument("--limit", type=int, default=0, help="score only the first N test images (0 = all 1,000)")
     ap.add_argument("--skip-accuracy", action="store_true")
+    ap.add_argument("--exclude-shared-prefix", default="none", choices=["none", "train", "trainval"],
+                    help="drop test images whose filename prefix (recording drive) also occurs in train / train+val")
     args = ap.parse_args()
 
     path = args.onnx or args.torch
@@ -207,7 +210,7 @@ def main():
         print(f"latency: mean {lat['lat_mean_ms']:.2f} ms, median {lat['lat_median_ms']:.2f} ms, "
               f"p99 {lat['lat_p99_ms']:.2f} ms ({lat['fps']:.0f} FPS)")
     if not args.skip_accuracy:
-        res = evaluate(runner, args.root, args.image_root, device, args.limit)
+        res = evaluate(runner, args.root, args.image_root, device, args.limit, args.exclude_shared_prefix)
         row.update({k: round(v, 4) if isinstance(v, float) else v for k, v in res.items()})
         print("accuracy:", {k: v for k, v in res.items()})
 

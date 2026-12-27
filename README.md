@@ -22,7 +22,7 @@ Lane masks: all BDD100K lane categories as one class, 8 px at 1280x720.
 `model.py` builds `MultiTaskNet`: MobileViT-XS backbone (timm, ImageNet-pretrained),
 a PAN neck with a YOLOv8-style anchor-free head for detection, and a SegFormer-style
 MLP decoder for lanes. `tasks=("det",)` or `tasks=("lane",)` gives the single-task
-baselines. At 640x384: 2.87 M parameters, 9.6 GFLOPs. Eval mode returns detections
+baselines. At 640x384: 2.87 M parameters, 12.9 GFLOPs (PyTorch FlopCounterMode; the older 9.6 from thop missed the attention matrix products). Eval mode returns detections
 as (B, 6, 5040) without NMS, so the ONNX graph stays static.
 
 ```
