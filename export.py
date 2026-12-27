@@ -26,6 +26,23 @@ def calibration_test_split(n_items):
     return idx[::3], [i for i in idx if i % 3]
 
 
+def drop_shared_prefix(root, test_idx, exclude):
+    """Remove test images whose BDD100K filename prefix (the part before the hyphen) also
+    occurs in training ("train") or in training or validation ("trainval"). Images with the
+    same prefix are different videos that appear to come from the same recording drive."""
+    if exclude in (None, "", "none"):
+        return list(test_idx)
+    import json
+    with open(os.path.join(root, "bdd100k_10k_stratified_split.json")) as f:
+        split = json.load(f)
+    pre = lambda e: e["filename"].split("-")[0]
+    seen = {pre(e) for e in split["train"]}
+    if exclude == "trainval":
+        seen |= {pre(e) for e in split["val"]}
+    items = split["test_calibration"]
+    return [i for i in test_idx if pre(items[i]) not in seen]
+
+
 def load_model(weights, device="cpu"):
     ck = torch.load(weights, map_location=device, weights_only=False)
     model = MultiTaskNet(nc=len(CLASS_NAMES), tasks=ck["tasks"], pretrained=False)

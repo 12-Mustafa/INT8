@@ -23,11 +23,11 @@ import torch
 
 from bdd_multitask import CLASS_NAMES, DEFAULT_IMAGE_ROOT, ROOT, BDDMultiTask, collate_fn
 from condition_eval import DEFAULT_MODELS, GROUPS, make_runner
-from export import calibration_test_split
+from export import calibration_test_split, drop_shared_prefix
 from metrics import DetMetric, compute_ap, nms
 
 METRICS = ["mAP50", "AP50_pedestrian", "lane_IoU"]
-REPORT_GROUPS = ["all", "day", "night", "clear", "adverse"]
+REPORT_GROUPS = ["all", "no_shared_train", "no_shared_trainval", "day", "night", "clear", "adverse"]
 
 
 def per_image_results(runner, ds, test_idx, device):
@@ -123,13 +123,21 @@ def main():
     names = list(results)
     ref = names[0]
     n = len(results[ref]["lane"])
+    # robustness subsets: drop test images that share a recording drive (filename prefix) with training data
+    _, all_idx = calibration_test_split(1500)
+    all_idx = all_idx[:n]
+    pos = {i: k for k, i in enumerate(all_idx)}
+    subsets = {f"no_shared_{e}": {pos[i] for i in drop_shared_prefix(args.root, all_idx, e)} for e in ("train", "trainval")}
     if any(len(r["lane"]) != n for r in results.values()):
         raise SystemExit("cached results cover different numbers of images; delete runs/bootstrap_cache and rerun")
     rng = np.random.default_rng(args.seed)
     preps = {m: prepare(results[m]) for m in names}
     rows = []
     for g in REPORT_GROUPS:
-        members = np.array([i for i in range(n) if g in results[ref]["groups"][i]])
+        if g in subsets:
+            members = np.array(sorted(subsets[g]))
+        else:
+            members = np.array([i for i in range(n) if g in results[ref]["groups"][i]])
         if len(members) == 0:
             continue
         print(f"\n--- {g} ({len(members)} images, {args.resamples} resamples)")
