@@ -70,29 +70,46 @@ def main():
     ds = BDDMultiTask("val", args.root, args.image_root)
     names = ["fp32"] + [n for n in (args.only or CONFIGS) if n != "fp32"]
     rows = {}
+
+    def write_csv():
+        if "fp32" not in rows:
+            return
+        ref = rows["fp32"]
+        with open(args.out, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["config"] + KEYS + [f"{k}_pct_of_fp32" for k in KEYS])
+            for name, r in rows.items():
+                pct = [100 * r[k] / max(ref[k], 1e-9) for k in KEYS]
+                w.writerow([name] + [round(r[k], 4) for k in KEYS] + [round(p, 1) for p in pct])
+
+    failed = []
     for name in names:
         path = CONFIGS[name]
         if not os.path.exists(path):
             print(f"skip {name}: {path} not found")
             continue
         print(f"\n=== {name}: {path} ({len(ds)} validation images)")
-        runner = make_runner(path, args.backend, device)
-        rows[name] = score(runner, ds, device)
-        del runner
+        try:
+            runner = make_runner(path, args.backend, device)
+            rows[name] = score(runner, ds, device)
+            del runner
+        except Exception as e:  # e.g. TensorRT finds no kernel for a layer placement
+            if name == "fp32":
+                raise
+            print(f"skip {name}: {type(e).__name__}: {e}")
+            failed.append(name)
         if device.type == "cuda":
             torch.cuda.empty_cache()
+        write_csv()  # save after every configuration, so a later failure loses nothing
 
     ref = rows["fp32"]
-    with open(args.out, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["config"] + KEYS + [f"{k}_pct_of_fp32" for k in KEYS])
-        print(f"\n{'config':15} " + " ".join(f"{k:>16}" for k in KEYS) + "   (% of FP32, validation)")
-        for name, r in rows.items():
-            pct = [100 * r[k] / max(ref[k], 1e-9) for k in KEYS]
-            w.writerow([name] + [round(r[k], 4) for k in KEYS] + [round(p, 1) for p in pct])
-            print(f"{name:15} " + " ".join(f"{r[k]:.3f} ({p:5.1f}%)".rjust(16) for k, p in zip(KEYS, pct)))
+    print(f"\n{'config':15} " + " ".join(f"{k:>16}" for k in KEYS) + "   (% of FP32, validation)")
+    for name, r in rows.items():
+        pct = [100 * r[k] / max(ref[k], 1e-9) for k in KEYS]
+        print(f"{name:15} " + " ".join(f"{r[k]:.3f} ({p:5.1f}%)".rjust(16) for k, p in zip(KEYS, pct)))
+    if failed:
+        print("failed to build or run: " + ", ".join(failed))
     print(f"\nwrote {args.out}")
-
 
 if __name__ == "__main__":
     main()
