@@ -98,7 +98,10 @@ class TRTRunner:
 class ORTRunner:
     def __init__(self, onnx_path):
         import onnxruntime as ort
-        self.sess = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
+        so = ort.SessionOptions()
+        # Run Q/DQ as written (exact INT8 simulation); ORT's fused INT8 CPU kernels can saturate.
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        self.sess = ort.InferenceSession(onnx_path, so, providers=["CPUExecutionProvider"])
         self.tasks = [o.name for o in self.sess.get_outputs()]
 
     def __call__(self, images):
