@@ -114,6 +114,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--fp32", required=True)
     ap.add_argument("--int8", required=True)
+    ap.add_argument("--ort-fuse", action="store_true",
+                    help="let ONNX Runtime fuse Q/DQ into its INT8 CPU kernels (old behaviour; can saturate)")
     ap.add_argument("--images", type=int, default=100, help="number of test images (taken evenly from the 1,000)")
     ap.add_argument("--root", default=ROOT)
     ap.add_argument("--image-root", default=DEFAULT_IMAGE_ROOT)
@@ -148,8 +150,15 @@ def main():
 
     s32 = ort.InferenceSession(with_outputs(f32, sorted({r["x32"] for r in rows} | {r["y32"] for r in rows})).SerializeToString(),
                                providers=["CPUExecutionProvider"])
+    # Graph optimisations off: ORT then runs every QuantizeLinear/DequantizeLinear pair as written
+    # and the convolutions in FP32 on the dequantised values, i.e. an exact simulation of the INT8
+    # rounding. With optimisations on, ORT CPU fuses Q/DQ into its own INT8 kernels, which on x86
+    # can saturate for signed-int8 activations and add errors that TensorRT does not have.
+    so8 = ort.SessionOptions()
+    if not args.ort_fuse:
+        so8.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     s8 = ort.InferenceSession(with_outputs(i8, sorted({r["y8"] for r in rows})).SerializeToString(),
-                              providers=["CPUExecutionProvider"])
+                              so8, providers=["CPUExecutionProvider"])
     in32, in8 = s32.get_inputs()[0].name, s8.get_inputs()[0].name
     out32 = [o.name for o in s32.get_outputs()]
     out8 = [o.name for o in s8.get_outputs()]
