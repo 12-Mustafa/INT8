@@ -47,8 +47,16 @@ VARIANTS = {
     "convmm_only":      ("entropy", "mixed", [], None),
     "mixed":            ("entropy", "mixed", None, None),
     "mixed_max":        ("max", "mixed", None, None),
+    # round 3: intervention test of the bias-cancellation explanation (layerwise_diag.py).
+    # The 1x1 expansion convs of stages 0-2 have bias norms 3-5x their output; if their
+    # INT8 inputs cause the loss, keeping only them in FP16 should recover most accuracy,
+    # while keeping the depthwise (low ratio) or projection convs in FP16 should not.
+    "expand_fp16":      ("entropy", "full", None, [r"/model/backbone/stages_[0-2]/.*/conv1_1x1/.*"]),
+    "dw_fp16":          ("entropy", "full", None, [r"/model/backbone/stages_[0-2]/.*/conv2_kxk/.*"]),
+    "project_fp16":     ("entropy", "full", None, [r"/model/backbone/stages_[0-2]/.*/conv3_1x1/.*"]),
 }
 ROUND2 = ["stem_fp16", "early_fp16", "backbone_fp16", "convmm_only", "mixed", "mixed_max"]
+ROUND3 = ["expand_fp16", "dw_fp16", "project_fp16"]
 
 
 def main():
@@ -56,6 +64,7 @@ def main():
     ap.add_argument("--onnx", required=True, help="FP32 model.onnx from export.py")
     ap.add_argument("--only", nargs="*", choices=list(VARIANTS), help="run just these variants")
     ap.add_argument("--round2", action="store_true", help=f"run just {ROUND2}")
+    ap.add_argument("--round3", action="store_true", help=f"run just {ROUND3}")
     ap.add_argument("--backend", default="trt", choices=["trt", "ort"])
     ap.add_argument("--root", default=ROOT)
     ap.add_argument("--image-root", default=DEFAULT_IMAGE_ROOT)
@@ -67,7 +76,7 @@ def main():
     cuda = torch.cuda.is_available() and args.backend == "trt"
     device = torch.device("cuda" if cuda else "cpu")
 
-    for tag in args.only or (ROUND2 if args.round2 else VARIANTS):
+    for tag in args.only or (ROUND2 if args.round2 else ROUND3 if args.round3 else VARIANTS):
         method, preset, groups, exclude = VARIANTS[tag]
         print(f"\n=== {tag}: {method} calibration, preset {preset}, FP16 kept for "
               f"{(groups if groups is not None else 'all groups') if preset == 'mixed' else ''}{exclude or ''}")
